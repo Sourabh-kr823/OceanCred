@@ -1,9 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 from datetime import datetime
 
 from .. import models, schemas, dependencies
 from ..database import get_db
+from ..services.bidding import BidError, bid_event, create_bid, notify_fisherman
+from .live_bidding import manager
 
 router = APIRouter(prefix="/marketplace", tags=["Marketplace"])
 
@@ -25,67 +27,22 @@ def get_listing(listing_id: int, db: Session = Depends(get_db)):
 def place_bid(
     listing_id: int,
     bid: schemas.BidCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_company: models.User = Depends(dependencies.require_company),
 ):
-    listing = db.query(models.Listing).filter(models.Listing.id == listing_id).first()
-    if not listing or listing.status != "active":
-        raise HTTPException(
-            status_code=400, detail="Listing is not active or doesn't exist."
-        )
-
-    if datetime.utcnow() > listing.closes_at:
-        raise HTTPException(status_code=400, detail="Auction has already closed.")
-
-    highest_bid = (
-        db.query(models.Bid)
-        .filter(models.Bid.listing_id == listing_id)
-        .order_by(models.Bid.amount.desc())
-        .first()
-    )
-    scaled_min_price = listing.min_price * 1.10
-    current_highest = highest_bid.amount if highest_bid else scaled_min_price
-
-    if bid.amount <= current_highest:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Bid must be higher than current highest bid or min price: {current_highest:.2f}",
-        )
-
-    if current_company.wallet_balance < bid.amount:
-        raise HTTPException(
-            status_code=400, detail="Insufficient wallet balance to place this bid."
-        )
-
-    new_bid = models.Bid(
-        listing_id=listing_id, company_id=current_company.id, amount=bid.amount
-    )
-    db.add(new_bid)
-    db.commit()
-    db.refresh(new_bid)
-
-    # Fisherman gets a push when the app is backgrounded (Expo Push; token from mobile PATCH /profile)
     try:
-        fisherman = (
-            db.query(models.User)
-            .filter(models.User.id == listing.credit.fisherman_id)
-            .first()
-        )
-        token = getattr(fisherman, "expo_push_token", None) if fisherman else None
-        if token:
-            from ..expo_push import send_expo_push_notification
+        new_bid = create_bid(db, listing_id, current_company, bid.amount)
+    except BidError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
-            send_expo_push_notification(
-                token,
-                title="New bid on your auction",
-                body=f"₹{bid.amount:,.0f} on listing #{listing_id}. Open SeaCred to review.",
-                data={
-                    "type": "bid_received",
-                    "listing_id": listing_id,
-                },
-            )
-    except Exception as e:
-        print(f"[place_bid] expo push skipped: {e}")
+    # Tell everyone watching this auction, after the bid is safely saved.
+    background_tasks.add_task(
+        manager.broadcast,
+        bid_event(new_bid, current_company.name or f"Company {current_company.id}"),
+        listing_id,
+    )
+    notify_fisherman(db, new_bid)
 
     return new_bid
 

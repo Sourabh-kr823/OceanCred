@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -10,20 +12,24 @@ models.Base.metadata.create_all(bind=database.engine)
 
 
 def create_admin_seed(db: Session):
-    admin_user = (
-        db.query(models.User).filter(models.User.email == "admin@seacred.com").first()
-    )
-    if not admin_user:
-        hashed_pw = dependencies.get_password_hash("admin123")
-        admin = models.User(
-            email="admin@seacred.com",
-            hashed_password=hashed_pw,
+    """Create the first admin account from ADMIN_EMAIL / ADMIN_PASSWORD in .env."""
+    admin_email = os.getenv("ADMIN_EMAIL")
+    admin_password = os.getenv("ADMIN_PASSWORD")
+    if not admin_email or not admin_password:
+        print("ADMIN_EMAIL / ADMIN_PASSWORD not set; skipping admin seed.")
+        return
+    if db.query(models.User).filter(models.User.email == admin_email).first():
+        return
+    db.add(
+        models.User(
+            email=admin_email,
+            hashed_password=dependencies.get_password_hash(admin_password),
             role="admin",
             name="Platform Admin",
         )
-        db.add(admin)
-        db.commit()
-        print("Seed data: Admin user created - admin@seacred.com / admin123")
+    )
+    db.commit()
+    print(f"Seed data: admin user created ({admin_email})")
 
 
 @asynccontextmanager

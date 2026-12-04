@@ -88,15 +88,3 @@ export function connectWebSocket(listingId, onMessage) {
 export async function placeBidRequest(listingId, amount) {
   return fetchAPI(`/marketplace/${listingId}/bid`, 'POST', { amount });
 }
-
-export async function sendBidSocketPing(listingId, amount) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket(`ws://localhost:8080/ws/bidding/${listingId}`);
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ company_id: 'Self', bid_amount: amount }));
-      ws.close();
-      resolve();
-    };
-    ws.onerror = () => resolve();
-  });
-}
