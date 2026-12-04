@@ -1,6 +1,6 @@
-# SeaCred
+# OceanCred
 
-SeaCred includes three apps:
+OceanCred includes three apps:
 - Backend API in backend
 - Web app in web
 - Mobile app in mobile
