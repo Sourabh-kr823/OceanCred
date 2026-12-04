@@ -67,24 +67,9 @@ def bid_event(bid: models.Bid, company_name: str) -> str:
     )
 
 
-def notify_fisherman(db: Session, bid: models.Bid) -> None:
-    """Push a 'new bid' alert to the fisherman who owns the listing, if they have the app."""
-    try:
-        listing = bid.listing
-        fisherman = (
-            db.query(models.User)
-            .filter(models.User.id == listing.credit.fisherman_id)
-            .first()
-        )
-        token = getattr(fisherman, "expo_push_token", None) if fisherman else None
-        if token:
-            from ..expo_push import send_expo_push_notification
 
-            send_expo_push_notification(
-                token,
-                title="New bid on your auction",
-                body=f"₹{bid.amount:,.0f} on listing #{bid.listing_id}. Open SeaCred to review.",
-                data={"type": "bid_received", "listing_id": bid.listing_id},
-            )
-    except Exception as e:
-        print(f"[bidding] expo push skipped: {e}")
+def notify_fisherman(bid: models.Bid) -> None:
+    """Queue a push alert for the fisherman who owns the listing (runs in a Celery worker)."""
+    from ..worker import send_bid_push
+
+    send_bid_push.delay(bid.id)

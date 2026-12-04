@@ -25,6 +25,10 @@ ADMIN_PASSWORD=choose_a_strong_password
 # Gemini API Key for AI Image Analysis
 GEMINI_API_KEY=your_gemini_api_key_here
 
+# Background jobs (optional) - leave empty to run tasks inside the API
+REDIS_URL=redis://localhost:6379/0
+AUCTION_SWEEP_SECONDS=60
+
 # SMTP Configuration for Email Notifications
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
@@ -122,6 +126,35 @@ cd mobile
 npx expo start
 ```
 
+## Background Jobs (Celery + Redis)
+
+Slow or scheduled work runs outside the API in Celery workers, with Redis as the message broker:
+
+| Task | Triggered by | What it does |
+|------|--------------|--------------|
+| `close_expired_auctions` | Celery Beat, every `AUCTION_SWEEP_SECONDS` | Closes every active auction past its `closes_at`: picks the winner, pays the fisherman (90%) and platform (10%), issues the certificate |
+| `send_winner_invoice` | an auction closing | Generates the PDF invoice and emails it to the winner |
+| `send_outbid_email` | an auction closing | Emails each company that was outbid |
+| `send_bid_push` | a new bid | Sends an Expo push notification to the fisherman |
+
+Closing is safe to run from several places at once (Beat, an admin, or the fisherman accepting a bid): the listing is claimed with a single conditional `UPDATE`, so an auction is never paid out twice. Email and push tasks retry up to 3 times with backoff.
+
+**Run with Docker (easiest)** - starts Redis, the API, a worker and Beat:
+
+```bash
+docker compose up --build
+```
+
+**Run by hand** - start Redis, then in three terminals from `backend/`:
+
+```bash
+uvicorn app.main:app --port 8080 --reload
+celery -A app.worker worker --loglevel=info
+celery -A app.worker beat --loglevel=info
+```
+
+If `REDIS_URL` is not set, tasks run immediately inside the API process instead, so the app still works without Redis, but auctions are only closed manually (`POST /marketplace/{id}/close`, admin only) or when the fisherman accepts a bid.
+
 ## Running the Tests
 
 ```bash
@@ -130,7 +163,7 @@ source venv/bin/activate
 pytest
 ```
 
-The tests cover the bidding rules (minimum price, highest bid, wallet balance, company-only access) for both the REST endpoint and the live WebSocket.
+The tests cover the bidding rules (minimum price, highest bid, wallet balance, company-only access) for both the REST endpoint and the live WebSocket, and the Celery tasks: closing expired auctions, payouts, never paying twice, winner and outbid emails, and push notifications. Tasks run inline during tests, so Redis is not needed.
 
 ## Expo QR Code
 
