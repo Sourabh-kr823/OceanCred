@@ -16,6 +16,12 @@ SeaCred includes three apps:
 Before running the application, you must set up the necessary environment variables for the backend. Create a `.env` file in the `backend` directory (`backend/.env`) with the following required parameters (replace the dummy values with your actual credentials):
 
 ```env
+# Auth (required) - generate the key with:
+#   python -c "import secrets; print(secrets.token_urlsafe(48))"
+JWT_SECRET_KEY=your_long_random_secret
+ADMIN_EMAIL=you@example.com
+ADMIN_PASSWORD=choose_a_strong_password
+
 # Gemini API Key for AI Image Analysis
 GEMINI_API_KEY=your_gemini_api_key_here
 
@@ -115,6 +121,16 @@ npm run dev
 cd mobile
 npx expo start
 ```
+
+## Running the Tests
+
+```bash
+cd backend
+source venv/bin/activate
+pytest
+```
+
+The tests cover the bidding rules (minimum price, highest bid, wallet balance, company-only access) for both the REST endpoint and the live WebSocket.
 
 ## Expo QR Code
 

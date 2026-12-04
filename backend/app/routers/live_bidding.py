@@ -1,6 +1,11 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from typing import Dict, List
 import json
+from typing import Dict, List, Optional
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+
+from .. import dependencies, models
+from ..database import SessionLocal
+from ..services.bidding import BidError, bid_event, create_bid, notify_fisherman
 
 router = APIRouter(tags=["Live Bidding WebSockets"])
 
@@ -12,9 +17,7 @@ class ConnectionManager:
 
     async def connect(self, websocket: WebSocket, listing_id: int):
         await websocket.accept()
-        if listing_id not in self.active_connections:
-            self.active_connections[listing_id] = []
-        self.active_connections[listing_id].append(websocket)
+        self.active_connections.setdefault(listing_id, []).append(websocket)
 
     def disconnect(self, websocket: WebSocket, listing_id: int):
         if listing_id not in self.active_connections:
@@ -39,43 +42,68 @@ class ConnectionManager:
         for ws in stale:
             self.disconnect(ws, listing_id)
 
+
 manager = ConnectionManager()
 
+
+async def send_error(websocket: WebSocket, detail: str):
+    try:
+        await websocket.send_text(json.dumps({"event": "error", "detail": detail}))
+    except Exception:
+        pass  # client already gone
+
+
 @router.websocket("/ws/bidding/{listing_id}")
-async def websocket_endpoint(websocket: WebSocket, listing_id: int):
+async def websocket_endpoint(websocket: WebSocket, listing_id: int, token: Optional[str] = None):
+    """
+    Live auction feed for one listing.
+
+    - Anyone can connect to watch bids arrive.
+    - To place a bid over the socket, connect with ?token=<JWT> from a company
+      account and send {"amount": 1500}. The bid goes through the same checks
+      as POST /marketplace/{id}/bid and is saved before it is broadcast.
+    """
+    company_id: Optional[int] = None
+    if token:
+        db = SessionLocal()
+        try:
+            user = dependencies.get_user_from_token(token, db)
+        finally:
+            db.close()
+        if user is None:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+        company_id = user.id if user.role == "company" else None
+
     await manager.connect(websocket, listing_id)
     try:
         while True:
-            # Receive data in format: {"company_id": 1, "bid_amount": 1000}
-            data = await websocket.receive_text()
-            
-            # Here we would normally validate JWT natively from WebSocket headers 
-            # and verify the bid in the database, then commit the bid.
-            # For hackathon realtime demo purposes, we will broadcast the payload back out.
-            
+            raw = await websocket.receive_text()
+
+            if company_id is None:
+                await send_error(websocket, "Log in with a company account to place bids.")
+                continue
+
             try:
-                parsed_data = json.loads(data)
-                
-                # A proper implementation would invoke the DB insertion here:
-                # new_bid = models.Bid(listing_id=listing_id, company_id=parsed_data['company_id'], amount=parsed_data['bid_amount'])
-                # db.add(new_bid)
-                # db.commit()
-                
-                broadcast_payload = json.dumps({
-                    "event": "new_bid",
-                    "listing_id": listing_id,
-                    "company_id": parsed_data.get("company_id", "Unknown"),
-                    "amount": parsed_data.get("bid_amount"),
-                    "message": f"New highest bid: {parsed_data.get('bid_amount')} by Company {parsed_data.get('company_id')}"
-                })
-                await manager.broadcast(broadcast_payload, listing_id)
-            except Exception as e:
-                try:
-                    await websocket.send_text(f"Error processing bid data: {str(e)}")
-                except Exception:
-                    # Client already disconnected; avoid "Cannot call send once close has been sent"
-                    pass
+                amount = json.loads(raw)["amount"]
+            except (ValueError, KeyError, TypeError):
+                await send_error(websocket, 'Send bids as JSON: {"amount": <number>}')
+                continue
+
+            db = SessionLocal()
+            try:
+                # Re-load the company so the wallet balance is current.
+                company = db.get(models.User, company_id)
+                bid = create_bid(db, listing_id, company, amount)
+                message = bid_event(bid, company.name or f"Company {company.id}")
+                notify_fisherman(db, bid)
+            except BidError as e:
+                await send_error(websocket, str(e))
+                continue
+            finally:
+                db.close()
+
+            await manager.broadcast(message, listing_id)
 
     except WebSocketDisconnect:
         manager.disconnect(websocket, listing_id)
-        # await manager.broadcast(json.dumps({"event": "user_left"}), listing_id)

@@ -163,10 +163,6 @@ export default function LoginPage() {
                   {isLogin ? 'Switch to register' : 'Back to sign in'}
                 </button>
               </p>
-              <p className="demo-tip">
-                <strong className="text-success">Demo:</strong> sign in as Admin with{' '}
-                <code className="demo-code">admin@seacred.com</code> / <code className="demo-code">admin123</code>.
-              </p>
             </div>
           </div>
 

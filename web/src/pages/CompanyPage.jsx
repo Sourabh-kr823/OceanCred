@@ -6,7 +6,6 @@ import {
   fetchAPI,
   logout,
   placeBidRequest,
-  sendBidSocketPing,
 } from '../api';
 import { useToast } from '../context/ToastContext';
 import { useAuctionTimer } from '../hooks/useAuctionTimer';
@@ -153,7 +152,6 @@ export default function CompanyPage() {
       if (res.detail) {
         showToast(res.detail, 'danger');
       } else {
-        await sendBidSocketPing(listingId, amount);
         showToast('Bid Placed Successfully!', 'success');
       }
     } catch (e) {

@@ -1,5 +1,21 @@
+# Python
 venv/
+.venv/
 __pycache__/
-uploads/
+*.pyc
+
+# Secrets
 .env
+
+# Local data (databases, uploads, generated invoices)
+*.db
+*.sqlite3
+uploads/
 invoices/
+
+# Node
+node_modules/
+
+# OS / editor junk
+.DS_Store
+temp.txt
