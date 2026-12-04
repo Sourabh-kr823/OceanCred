@@ -19,3 +19,6 @@ node_modules/
 # OS / editor junk
 .DS_Store
 temp.txt
+
+# Celery Beat
+celerybeat-schedule*

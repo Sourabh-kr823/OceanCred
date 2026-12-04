@@ -1,0 +1,48 @@
+# Starts the backend with Redis, a Celery worker and Celery Beat.
+#   docker compose up --build
+# API: http://localhost:8080/docs
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment: &shared-env
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: sqlite:////data/seacred.db
+    ports:
+      - "8080:8080"
+    volumes: &shared-volumes
+      - db-data:/data
+      - invoices:/app/app/invoices
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: ./backend
+    command: celery -A app.worker worker --loglevel=info
+    env_file: ./backend/.env
+    environment: *shared-env
+    volumes: *shared-volumes
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  beat:
+    build: ./backend
+    command: celery -A app.worker beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    env_file: ./backend/.env
+    environment: *shared-env
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  invoices:

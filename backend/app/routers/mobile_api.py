@@ -670,11 +670,17 @@ def accept_bid(
     current_user: models.User = Depends(dependencies.require_fisherman),
 ):
     lid = int(id.replace("lst_", ""))
-    from .marketplace import close_auction
+    listing = db.query(models.Listing).filter(models.Listing.id == lid).first()
+    if not listing:
+        raise HTTPException(status_code=404)
+    # Only the fisherman who owns this catch can accept a bid on it.
+    if listing.credit.fisherman_id != current_user.id:
+        raise HTTPException(status_code=403, detail="This is not your listing")
+
+    from .marketplace import close_and_notify
 
     try:
-        # Our close_auction already figures out the highest bid and allocates to winner
-        res = close_auction(lid, db)
+        res = close_and_notify(db, lid)
         if res.get("status") == "success":
             return {
                 "success": True,
@@ -683,11 +689,11 @@ def accept_bid(
             }
         else:
             return JSONResponse(status_code=400, content={"error": res})
-    except Exception as e:
+    except HTTPException as e:
         return JSONResponse(
-            status_code=400,
+            status_code=e.status_code,
             content={
-                "error": {"code": "ACCEPT_ERROR", "message": str(e), "status": 400}
+                "error": {"code": "ACCEPT_ERROR", "message": e.detail, "status": e.status_code}
             },
         )
 

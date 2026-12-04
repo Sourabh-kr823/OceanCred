@@ -96,7 +96,7 @@ async def websocket_endpoint(websocket: WebSocket, listing_id: int, token: Optio
                 company = db.get(models.User, company_id)
                 bid = create_bid(db, listing_id, company, amount)
                 message = bid_event(bid, company.name or f"Company {company.id}")
-                notify_fisherman(db, bid)
+                notify_fisherman(bid)
             except BidError as e:
                 await send_error(websocket, str(e))
                 continue
