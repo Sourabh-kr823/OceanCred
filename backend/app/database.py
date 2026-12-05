@@ -6,13 +6,16 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 load_dotenv()
 
-# SQLite by default; set DATABASE_URL in .env to use PostgreSQL etc.
+# PostgreSQL in production, e.g.
+#   DATABASE_URL=postgresql+psycopg://seacred:seacred@localhost:5432/seacred
+# Falls back to a local SQLite file when DATABASE_URL is not set.
 SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./sql_app.db")
 
-connect_args = (
-    {"check_same_thread": False} if SQLALCHEMY_DATABASE_URL.startswith("sqlite") else {}
-)
-engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args=connect_args)
+if SQLALCHEMY_DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+else:
+    # pool_pre_ping drops connections the database server has closed (e.g. after a restart)
+    engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=10)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()

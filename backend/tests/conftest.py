@@ -6,7 +6,9 @@ import pytest
 
 # Test settings must be in place before the app is imported.
 os.environ["JWT_SECRET_KEY"] = "test-secret"
-os.environ["DATABASE_URL"] = "sqlite:///./test_oceancred.db"
+# Tests use SQLite by default. Set TEST_DATABASE_URL to run them against PostgreSQL, e.g.
+#   TEST_DATABASE_URL=postgresql+psycopg://seacred:seacred@localhost:5432/seacred_test pytest
+os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL", "sqlite:///./test_oceancred.db")
 os.environ.pop("ADMIN_EMAIL", None)
 os.environ.pop("ADMIN_PASSWORD", None)
 os.environ.pop("REDIS_URL", None)  # Celery runs tasks inline during tests

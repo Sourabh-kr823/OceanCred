@@ -343,7 +343,10 @@ def get_upload_single(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(dependencies.require_fisherman),
 ):
-    id_num = int(id.replace("upl_", ""))
+    try:
+        id_num = int(id.replace("upl_", ""))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Upload not found")
     c = (
         db.query(models.Credit)
         .filter(
