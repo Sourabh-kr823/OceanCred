@@ -1,5 +1,7 @@
 # OceanCred
 
+![Backend tests](https://github.com/Sourabh-kr823/OceanCred/actions/workflows/tests.yml/badge.svg)
+
 OceanCred includes three apps:
 - Backend API in backend
 - Web app in web
