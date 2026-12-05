@@ -8,6 +8,7 @@ OceanCred includes three apps:
 ## Prerequisites
 
 - Python 3.10+ (python3 command available)
+- PostgreSQL 14+ (or just Docker, see below)
 - Node.js 18+ and npm
 - npx available (comes with npm)
 
@@ -24,6 +25,9 @@ ADMIN_PASSWORD=choose_a_strong_password
 
 # Gemini API Key for AI Image Analysis
 GEMINI_API_KEY=your_gemini_api_key_here
+
+# Database - PostgreSQL (falls back to a local SQLite file if not set)
+DATABASE_URL=postgresql+psycopg://seacred:seacred@localhost:5432/seacred
 
 # Background jobs (optional) - leave empty to run tasks inside the API
 REDIS_URL=redis://localhost:6379/0
@@ -126,6 +130,29 @@ cd mobile
 npx expo start
 ```
 
+## Database (PostgreSQL)
+
+The backend stores its data in PostgreSQL through SQLAlchemy. Tables are created automatically when the API starts.
+
+**With Docker:** `docker compose up --build` starts PostgreSQL along with everything else (see below).
+
+**Without Docker:** install PostgreSQL, then create a user and database:
+
+```bash
+psql -U postgres -c "CREATE USER seacred WITH PASSWORD 'seacred';"
+psql -U postgres -c "CREATE DATABASE seacred OWNER seacred;"
+```
+
+and set `DATABASE_URL=postgresql+psycopg://seacred:seacred@localhost:5432/seacred` in `backend/.env`.
+
+**Moving data from the old SQLite database:** start the API once against the new database (or let the script create the tables), then run from `backend/`:
+
+```bash
+python scripts/sqlite_to_postgres.py sql_app.db postgresql+psycopg://seacred:seacred@localhost:5432/seacred
+```
+
+It copies every row with the same ids and resets the id counters. If `DATABASE_URL` is not set, the backend still runs on a local SQLite file (`sql_app.db`).
+
 ## Background Jobs (Celery + Redis)
 
 Slow or scheduled work runs outside the API in Celery workers, with Redis as the message broker:
@@ -139,7 +166,7 @@ Slow or scheduled work runs outside the API in Celery workers, with Redis as the
 
 Closing is safe to run from several places at once (Beat, an admin, or the fisherman accepting a bid): the listing is claimed with a single conditional `UPDATE`, so an auction is never paid out twice. Email and push tasks retry up to 3 times with backoff.
 
-**Run with Docker (easiest)** - starts Redis, the API, a worker and Beat:
+**Run with Docker (easiest)** - starts PostgreSQL, Redis, the API, a worker and Beat:
 
 ```bash
 docker compose up --build
@@ -160,8 +187,13 @@ If `REDIS_URL` is not set, tasks run immediately inside the API process instead,
 ```bash
 cd backend
 source venv/bin/activate
-pytest
+pytest                      # on SQLite, no setup needed
+
+# on PostgreSQL (the same database the app uses in production)
+TEST_DATABASE_URL=postgresql+psycopg://seacred:seacred@localhost:5432/seacred_test pytest
 ```
+
+GitHub Actions runs the full suite against PostgreSQL 16 on every push and pull request (`.github/workflows/tests.yml`).
 
 The tests cover the bidding rules (minimum price, highest bid, wallet balance, company-only access) for both the REST endpoint and the live WebSocket, and the Celery tasks: closing expired auctions, payouts, never paying twice, winner and outbid emails, and push notifications. Tasks run inline during tests, so Redis is not needed.
 

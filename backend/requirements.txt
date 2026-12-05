@@ -57,6 +57,7 @@ uvicorn==0.42.0
 watchfiles==1.1.1
 websockets==16.0
 celery[redis]==5.7.0
+psycopg[binary]==3.3.9
 redis==8.2.0
 pytest==8.3.4
 httpx==0.28.1

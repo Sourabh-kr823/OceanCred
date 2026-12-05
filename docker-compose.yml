@@ -1,7 +1,20 @@
-# Starts the backend with Redis, a Celery worker and Celery Beat.
+# Starts the backend with PostgreSQL, Redis, a Celery worker and Celery Beat.
 #   docker compose up --build
 # API: http://localhost:8080/docs
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: seacred
+      POSTGRES_PASSWORD: seacred
+      POSTGRES_DB: seacred
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U seacred -d seacred"]
+      interval: 5s
+      retries: 5
+
   redis:
     image: redis:7-alpine
     healthcheck:
@@ -13,14 +26,15 @@ services:
     build: ./backend
     env_file: ./backend/.env
     environment: &shared-env
+      DATABASE_URL: postgresql+psycopg://seacred:seacred@postgres:5432/seacred
       REDIS_URL: redis://redis:6379/0
-      DATABASE_URL: sqlite:////data/seacred.db
     ports:
       - "8080:8080"
     volumes: &shared-volumes
-      - db-data:/data
       - invoices:/app/app/invoices
-    depends_on:
+    depends_on: &shared-deps
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
 
@@ -30,19 +44,15 @@ services:
     env_file: ./backend/.env
     environment: *shared-env
     volumes: *shared-volumes
-    depends_on:
-      redis:
-        condition: service_healthy
+    depends_on: *shared-deps
 
   beat:
     build: ./backend
     command: celery -A app.worker beat --loglevel=info --schedule /tmp/celerybeat-schedule
     env_file: ./backend/.env
     environment: *shared-env
-    depends_on:
-      redis:
-        condition: service_healthy
+    depends_on: *shared-deps
 
 volumes:
-  db-data:
+  pg-data:
   invoices:
